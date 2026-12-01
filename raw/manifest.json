@@ -1795,11 +1795,11 @@
    "id": "21217",
    "title": "자산관리규정",
    "category": "기타",
-   "enacted": "2024.03.06",
-   "modified": "2024.03.12",
-   "fileNo": 195682,
-   "fileName": "자산관리규정(2024년도 3월 개정).hwp",
-   "file": "21217/195682.hwp",
+   "enacted": "2026.11.17",
+   "modified": "2026.12.01",
+   "fileNo": 244945,
+   "fileName": "자산관리규정(2026년도 11월 17일 개정).zip",
+   "file": "21217/244945.zip",
    "extras": [],
    "history": [
     {
@@ -1821,6 +1821,10 @@
     {
      "fileNo": 195682,
      "name": "자산관리규정(2024년도 3월 개정).hwp"
+    },
+    {
+     "fileNo": 244945,
+     "name": "자산관리규정(2026년도 11월 17일 개정).zip"
     }
    ],
    "url": "https://www.alio.go.kr/item/itemBoard21110.do?disclosureNo=&apbaId=C0105&nowcode=21110&reportFormNo=21110&table_name=COMM_RULE&idx_name=RULE_NO&idx=21217&reportGbn=N&bid_type=K1400"
@@ -2521,11 +2525,11 @@
    "id": "22346",
    "title": "회계규정시행세칙",
    "category": "기타",
-   "enacted": "2024.05.13",
-   "modified": "2024.05.16",
-   "fileNo": 198452,
-   "fileName": "회계규정시행세칙(2024년도 5월 개정).hwp",
-   "file": "22346/198452.hwp",
+   "enacted": "2026.11.17",
+   "modified": "2026.12.01",
+   "fileNo": 244947,
+   "fileName": "회계규정시행세칙(2026년도 11월 17일 개정).hwpx",
+   "file": "22346/244947.hwpx",
    "extras": [],
    "history": [
     {
@@ -2539,11 +2543,15 @@
     {
      "fileNo": 198452,
      "name": "회계규정시행세칙(2024년도 5월 개정).hwp"
+    },
+    {
+     "fileNo": 244947,
+     "name": "회계규정시행세칙(2026년도 11월 17일 개정).hwpx"
     }
    ],
    "url": "https://www.alio.go.kr/item/itemBoard21110.do?disclosureNo=&apbaId=C0105&nowcode=21110&reportFormNo=21110&table_name=COMM_RULE&idx_name=RULE_NO&idx=22346&reportGbn=N&bid_type=K1400"
   }
  ],
- "collectedAt": "2026-11-20T18:53:15+09:00",
- "checkedAt": "2026-11-30T09:03:51+09:00"
+ "collectedAt": "2026-12-01T22:08:19+09:00",
+ "checkedAt": "2026-12-01T22:08:19+09:00"
 }
