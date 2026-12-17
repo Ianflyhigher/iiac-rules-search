@@ -49,19 +49,25 @@ SPACED = re.compile(r"^[가-힣]( [가-힣])+$")
 # ---------- HWP (v5) via pyhwp ----------
 
 def hwp_blocks(path):
+    from hwp5.hwp5html import HTMLTransform
     tmp = tempfile.mkdtemp()
     try:
-        out = os.path.join(tmp, "o.html")
-        exe = shutil.which("hwp5html") or os.path.join(os.path.dirname(sys.executable), "hwp5html")
-        subprocess.run([exe, "--html", "--output", out, path], check=True,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        exe = shutil.which("hwp5proc") or os.path.join(os.path.dirname(sys.executable), "hwp5proc")
+        xml, out, cssf = (os.path.join(tmp, n) for n in ("o.xml", "o.html", "o.css"))
+        with open(xml, "wb") as f:
+            subprocess.run([exe, "xml", path], check=True, stdout=f, stderr=subprocess.PIPE)
+        tree = etree.parse(xml, etree.XMLParser(huge_tree=True, recover=True))
+        HWP_PARAS[_md5(path)] = hwp_paras(tree.getroot())
+        keep_notes_links(tree.getroot())
+        tree.write(xml, encoding="utf-8", xml_declaration=True)
+        with open(out, "wb") as f:
+            HTMLTransform().transform_xhwp5_to_xhtml(xml, f)
         with open(out, "rb") as f:
             doc = lhtml.fromstring(f.read())
         css = ""
         try:
-            cssf = os.path.join(tmp, "o.css")
-            subprocess.run([exe, "--css", "--output", cssf, path], check=True,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+            with open(cssf, "wb") as f:
+                HTMLTransform().transform_xhwp5_to_css(xml, f)
             with open(cssf, encoding="utf-8", errors="ignore") as f:
                 css = f.read()
         except Exception:
@@ -74,6 +80,37 @@ def hwp_blocks(path):
     return html_blocks(doc)
 
 
+def keep_notes_links(root):
+    """pyhwp 의 HTML 변환은 각주·미주와 하이퍼링크 같은 필드 안의 글자를 버린다 → 버리지 않는 모양으로 미리 바꿈.
+    필드는 껍데기만 벗기고, 각주는 그 자리에 번호만 남기고 내용은 바깥 문단(표면 표) 바로 뒤로 옮긴다."""
+    for f in [e for e in root.iter("FieldHyperLink", "FieldFormula", "FieldUnknown")]:
+        if f.tag == "FieldFormula" and "".join(t.text or "" for t in f.iter("Text")).strip() == "0":
+            continue  # 빈 서식의 자동 계산 0
+        par, i = f.getparent(), f.getparent().index(f)
+        for c in list(f):
+            if c.tag in ("Text", "ControlChar"):
+                par.insert(i, c)
+                i += 1
+        par.remove(f)
+    last = {}
+    for n in [e for e in root.iter("FootNote", "EndNote")]:
+        outer = [a for a in n.iterancestors("Paragraph")][-1]
+        num = next(n.iter("AutoNumbering"), None)
+        mark = etree.Element("Text", lang="en")
+        mark.text = (num.get("prefix") or "") + num.get("number") + (num.get("suffix") or "") if num is not None else "*"
+        n.getparent().replace(n, mark)
+        for p in n.xpath("./ListHeader/Paragraph"):
+            last.get(outer, outer).addnext(p)
+            last[outer] = p
+
+
+def hwp_paras(root):
+    """검증용: 원본의 문단별 글자 (쪽 머리말·꼬리말 제외). 변환 전에 뽑아서 변환이 버린 글자도 보임"""
+    return ["".join(t.text or "" for t in p.iter("Text") if next(t.iterancestors("Paragraph")) is p)
+            for p in root.iter("Paragraph") if next(p.iterancestors("Header", "Footer"), None) is None]
+
+
+HWP_PARAS = {}
 HWP_FULLTEXT = {}
 
 
@@ -187,23 +224,22 @@ def grid_place(rows_spans):
 def cell_lines(td):
     align, size = HWP_STYLE
     lines = []
-    for p in td.iter("p"):
-        if any(a.tag == "td" and a is not td for a in p.iterancestors()):
+    # 칸 안의 표는 문단 안에도, 문단 밖(칸 바로 아래)에도 있음 (기록물관리규정 별지 제3호의 안쪽 표가 빠졌던 까닭)
+    for el in td.iter("p", "table"):
+        if next(el.iterancestors("td"), None) is not td:
             continue
-        a = align.get(_cls_num(p, "parashape-"))
-        z = max([size.get(_cls_num(sp, "charshape-"), 0) for sp in p.iter("span")] or [0])
-        lines.append((text_no_tables(p), a, z))
-        for tbl in p.iter("table"):
-            near = next(tbl.iterancestors("td"), None)
-            if near is not td:
+        if el.tag == "p":
+            a = align.get(_cls_num(el, "parashape-"))
+            z = max([size.get(_cls_num(sp, "charshape-"), 0) for sp in el.iter("span")] or [0])
+            lines.append((text_no_tables(el), a, z))
+            continue
+        for tr in el.iter("tr"):
+            if next(tr.iterancestors("table")) is not el:
                 continue
-            for tr in tbl.iter("tr"):
-                if next(tr.iterancestors("table")) is not tbl:
-                    continue
-                cells = [clean(c.text_content()) for c in tr if c.tag in ("td", "th")]
-                cells = [c for c in cells if c]
-                if cells:
-                    lines.append((" | ".join(cells), None, 0))
+            cells = [clean(c.text_content()) for c in tr if c.tag in ("td", "th")]
+            cells = [c for c in cells if c]
+            if cells:
+                lines.append((" | ".join(cells), None, 0))
     if not lines:
         lines.append((td.text_content(), None, 0))
     return lines
@@ -269,6 +305,14 @@ def table_block(rows, w):
 def html_blocks(doc):
     body = doc.find(".//body")
     blocks = []
+
+    def add_table(tbl):
+        rows, w = table_rows(tbl)
+        cap = tbl.find("caption")
+        cb = [{"p": t} for t in [clean(cap.text_content())] if t] if cap is not None else []
+        top = cap is not None and "caption-side: top" in (cap.get("style") or "")
+        blocks.extend((cb if top else []) + ([table_block(rows, w)] if rows else []) + ([] if top else cb))
+
     # 문단(p)과, 문단 밖에 바로 놓인 표(table)를 문서 순서대로 읽음.
     # (예전엔 p 안의 표만 읽어서 감사규정 별표1 위임전결 기준표 같은 '문단 밖 표'가 통째로 빠졌음)
     for el in body.iter("p", "table"):
@@ -277,9 +321,7 @@ def html_blocks(doc):
         if el.tag == "table":
             if any(a.tag == "p" for a in el.iterancestors()):
                 continue  # 문단 안의 표는 아래 p 처리에서 읽음
-            rows, w = table_rows(el)
-            if rows:
-                blocks.append(table_block(rows, w))
+            add_table(el)
             continue
         t = clean(text_no_tables(el))
         if t:
@@ -287,9 +329,7 @@ def html_blocks(doc):
         for tbl in el.iter("table"):
             if any(a.tag == "table" for a in tbl.iterancestors()):
                 continue
-            rows, w = table_rows(tbl)
-            if rows:
-                blocks.append(table_block(rows, w))
+            add_table(tbl)
     return blocks
 
 
@@ -922,6 +962,35 @@ def text_check(r, secs):
     return {"raw": total, "missing": miss, "ratio": round(miss / total, 4) if total else 0}
 
 
+def _paras(name, data):
+    if name.lower().endswith((".hwp", ".hwpx")) and data[:2] == b"PK":
+        z = zipfile.ZipFile(io.BytesIO(data))
+        return [_ptext(p) for n in z.namelist() if re.match(r"Contents/section\d+\.xml", n)
+                for p in etree.fromstring(z.read(n)).iter("{*}p")
+                if not any(_ln(a) in ("header", "footer") for a in p.iterancestors())]
+    return HWP_PARAS.get(_md5(data), [])
+
+
+def lost_paras(r, secs):
+    """원문에는 있는데 사이트 데이터에 (횟수까지 세어) 없는 문단. 글자 비율로는 안 보이는 각주 한 줄도 잡음"""
+    import collections
+    flat = lambda t: re.sub(r"[\s\x00-\x1f\u200b|〔〕]+", "", t)  # noqa: E731
+    ours = flat("".join(block_text(b) for s in secs for b in s["blocks"]) +
+                "".join((s.get("chapter") or "") + (s.get("heading") or "") for s in secs))
+    docs = [(r["fileName"], r["file"])] + [(e["name"], e["file"]) for e in r.get("extras", [])]
+    seen, lost = collections.Counter(), []
+    for name, file in docs:
+        with open(os.path.join(RAW, file), "rb") as f:
+            for n, d in expand(name, f.read()):
+                for t in _paras(n, d):
+                    u = flat(t)
+                    seen[u] += 1
+                    # 머리 부분의 제·개정 날짜는 normalize_head 가 모양을 바꿔 남김
+                    if len(u) >= 2 and ours.count(u) < seen[u] and not re.match(r"\s*(제정|개정)\s*\d{4}\s*\.", t):
+                        lost.append(t.strip()[:80])
+    return lost
+
+
 def main():
     with open(os.path.join(RAW, "manifest.json"), encoding="utf-8") as f:
         man = json.load(f)
@@ -990,12 +1059,16 @@ def main():
         with open(os.path.join(OUT, "rules", f"{r['id']}.json"), "w", encoding="utf-8") as f:
             json.dump(detail, f, ensure_ascii=False, separators=(",", ":"))
         chk = text_check(r, secs)
+        try:
+            chk["lost"] = lost_paras(r, secs)
+        except Exception as e:  # noqa: BLE001
+            chk["lost"] = [f"검사 실패: {e}"]
         checks[r["title"]] = chk
-        warn = chk.get("ratio", 0) > 0.01
+        warn = chk.get("ratio", 0) > 0.01 or bool(chk["lost"])
         if warn:
             suspect.append(r["title"])
         print(f"{'✓' if blocks else '✗'} {r['title']} ({len(secs)}개 조문)"
-              + (f"  ! 원문 글자 {chk['missing']}자 누락 의심({chk['ratio']:.1%})" if warn else ""))
+              + (f"  ! 원문 글자 {chk.get('missing', 0)}자 누락 의심({chk.get('ratio', 0):.1%}), 빠진 문단 {len(chk['lost'])}개" if warn else ""))
 
     # 관련 사규: 본문에서 다른 사규 제목을 언급한 경우
     titles = {r["id"]: r["title"] for r in rules}
