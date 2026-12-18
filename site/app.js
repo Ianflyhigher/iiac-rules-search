@@ -47,9 +47,9 @@
     const res = toks.map((t) => tokenRe(t));
     const results = [];
     for (const rule of DB.rules) {
-      let score = 0;
+      let score = 0, inTitle = 0;
       const tokFound = toks.map(() => false);
-      res.forEach((r, i) => { const c = count(rule.title, r); if (c) { tokFound[i] = true; score += 60; } });
+      res.forEach((r, i) => { const c = count(rule.title, r); if (c) { tokFound[i] = true; inTitle++; score += 60; } });
       const hits = [];
       for (const [sid, label, heading, text] of rule.secs) {
         let distinct = 0, total = 0, inHead = 0;
@@ -64,9 +64,10 @@
       hits.sort((a, b) => b.distinct - a.distinct || b.inHead - a.inHead || b.total - a.total);
       const full = hits.filter((h) => h.distinct === toks.length);
       score += full.length * 6 + hits.reduce((s, h) => s + h.inHead * 12 + Math.min(h.total, 5), 0);
-      results.push({ rule, hits, full: full.length, score });
+      results.push({ rule, hits, full: full.length, score, inTitle });
     }
-    results.sort((a, b) => b.score - a.score);
+    // 제목에 검색어가 든 사규를 먼저, 그다음 점수순
+    results.sort((a, b) => b.inTitle - a.inTitle || b.score - a.score);
     return { toks, res, results };
   }
 
@@ -177,8 +178,13 @@
       if (terms.length && terms.join(" ") !== q) ({ res, results } = search(terms.join(" ")));
     }
     if (jg) {
-      const only = results.filter((x) => x.rule.title === "위임전결규정");
-      if (only.length) results = only;
+      // 전결 판단이 나오면 위임전결규정을 제목 일치 사규 바로 뒤로 올리되, 다른 사규도 모두 보여 줌
+      const i = results.findIndex((x) => x.rule.title === "위임전결규정");
+      if (i > 0 && !results[i].inTitle) {
+        const [w] = results.splice(i, 1);
+        const at = results.findIndex((x) => !x.inTitle);
+        results.splice(at < 0 ? results.length : at, 0, w);
+      }
     }
     const nArts = results.reduce((s, r) => s + r.hits.length, 0);
     const qp = encodeURIComponent(q);
